@@ -1,4 +1,5 @@
 use crate::error::ParseError;
+use crate::tokenizer::is_whitespace;
 use crate::types::{Dimension, GeometryType};
 
 const POINT: &str = "POINT";
@@ -83,8 +84,14 @@ pub fn infer_type(input: &str) -> Result<(GeometryType, Dimension), ParseError> 
             .ok_or(ParseError::MissingOpenParenthesisNotEmpty)?;
 
         // Keep the error this returned before for text that runs straight into EMPTY with no
-        // separator, e.g. `POINTEMPTY`.
-        if !head.contains(' ') {
+        // separator, e.g. `POINTEMPTY`. Any whitespace the tokenizer splits words on is a
+        // separator, so `POINT\tEMPTY` and `POINT\nEMPTY` are read like `POINT EMPTY`, and a
+        // modifier glued to the keyword (`POINT ZEMPTY`) is not read as a dimension marker.
+        if !head
+            .as_bytes()
+            .last()
+            .is_some_and(|byte| is_whitespace(*byte))
+        {
             return Err(ParseError::MissingWhitespaceBeforeEmpty);
         }
 
@@ -193,6 +200,71 @@ mod test {
     }
 
     #[test]
+    fn whitespace_before_empty_need_not_be_a_space() {
+        // Every whitespace byte the tokenizer splits words on separates the type name, the
+        // modifier and `EMPTY`.
+        assert_eq!(
+            infer_type("POINT\tEMPTY").unwrap(),
+            (GeometryType::Point, Dimension::XY)
+        );
+        assert_eq!(
+            infer_type("POINT\nEMPTY").unwrap(),
+            (GeometryType::Point, Dimension::XY)
+        );
+        assert_eq!(
+            infer_type("POINT\r\nEMPTY").unwrap(),
+            (GeometryType::Point, Dimension::XY)
+        );
+        assert_eq!(
+            infer_type("POINT\tZ\tEMPTY").unwrap(),
+            (GeometryType::Point, Dimension::XYZ)
+        );
+        assert_eq!(
+            infer_type("MULTIPOINT\tM\tEMPTY").unwrap(),
+            (GeometryType::MultiPoint, Dimension::XYM)
+        );
+        assert_eq!(
+            infer_type("MULTILINESTRING\r\nZM\r\nEMPTY").unwrap(),
+            (GeometryType::MultiLineString, Dimension::XYZM)
+        );
+    }
+
+    #[test]
+    fn modifier_glued_to_empty_is_not_a_dimension_marker() {
+        // `ZEMPTY` is one word, not a `Z` marker followed by `EMPTY`, so none of these is an
+        // `EMPTY` geometry and the parser rejects them too.
+        for text in ["POINT ZEMPTY", "POINT\tZEMPTY", "POINT ZMEMPTY"] {
+            assert!(
+                matches!(
+                    infer_type(text),
+                    Err(ParseError::MissingWhitespaceBeforeEmpty)
+                ),
+                "expected MissingWhitespaceBeforeEmpty for {text:?}"
+            );
+            assert!(
+                text.parse::<crate::Wkt<f64>>().is_err(),
+                "parser accepted {text:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn test_needs_a_parenthesis_or_empty() {
+        assert!(matches!(
+            infer_type("POINT Z"),
+            Err(ParseError::MissingOpenParenthesisNotEmpty)
+        ));
+        assert!(matches!(
+            infer_type("POINTZM"),
+            Err(ParseError::MissingOpenParenthesisNotEmpty)
+        ));
+        assert!(matches!(
+            infer_type("EMPTY"),
+            Err(ParseError::MissingWhitespaceBeforeEmpty)
+        ));
+    }
+
+    #[test]
     fn infer_type_agrees_with_the_parser_on_empty_geometries() {
         for text in [
             "POINT EMPTY",
@@ -207,6 +279,16 @@ mod test {
             "MULTIPOINTM EMPTY",
             "MULTIPOLYGONZ EMPTY",
             "GEOMETRYCOLLECTIONZM EMPTY",
+            "POINT\tEMPTY",
+            "POINT\nEMPTY",
+            "POINT\r\nEMPTY",
+            "POINTZ\tEMPTY",
+            "POINT\tZ\tEMPTY",
+            "MULTIPOINT\tM\tEMPTY",
+            "LINESTRINGZ\nEMPTY",
+            "POLYGONM\rEMPTY",
+            "MULTILINESTRING\tZM\tEMPTY",
+            "GEOMETRYCOLLECTION\tZ EMPTY",
         ] {
             let parsed = text.parse::<crate::Wkt<f64>>().unwrap();
             assert_eq!(

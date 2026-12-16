@@ -31,8 +31,9 @@ where
     Word(&'a str),
 }
 
+/// The bytes the tokenizer treats as a separator between words.
 #[inline]
-fn is_whitespace(c: u8) -> bool {
+pub(crate) fn is_whitespace(c: u8) -> bool {
     c == b' ' || c == b'\n' || c == b'\r' || c == b'\t'
 }
 

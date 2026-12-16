@@ -2,10 +2,10 @@
 
 ## Unreleased
 
-* `infer_type` now reports the dimension of an `EMPTY` geometry when the modifier follows a tab
-  or another whitespace character, or is attached to the type name (`POINTZ EMPTY`). Previously
-  it returned `XY` for those strings while the parser returned `XYZ`, `XYM` or `XYZM` for the
-  same input.
+* `infer_type` now reports the dimension of an `EMPTY` geometry when the modifier follows any
+  whitespace, including a tab, a newline or a carriage return, or is attached to the type name
+  (`POINTZ EMPTY`). It also no longer reads `POINT ZEMPTY` as `XYZ`. Previously it returned `XY`
+  for those strings while the parser returned `XYZ`, `XYM` or `XYZM` for the same input.
 * Read unsigned `NaN` and `inf` coordinates, e.g. `POINT(NaN inf)`, so the WKT written for non-finite coordinates can be read back. `-inf` and `+NaN` were already accepted.
 * Reject input after the end of the geometry, e.g. `POINT(1 2),POINT(3 4)` or `POINT(1 2))`, with `ParseError::UnexpectedTrailingInput` instead of silently ignoring it.
 
